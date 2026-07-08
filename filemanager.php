@@ -496,20 +496,28 @@ function getFileExtension($filename) {
             <!-- File Browser Mode -->
             <div class="breadcrumb">
                 <strong>📂 Current Directory:</strong> 
-                <?php
-                $pathParts = explode('/', trim(str_replace($rootDir, '', $currentDir), '/'));
-                $pathSoFar = '';
-                
-                echo '<a href="?dir=' . urlencode($rootDir) . '">🏠 Root</a>';
-                
-                foreach ($pathParts as $part) {
-                    if ($part !== '') {
-                        $pathSoFar .= '/' . $part;
-                        $fullPath = $rootDir . $pathSoFar;
-                        echo ' / <a href="?dir=' . urlencode($fullPath) . '">' . htmlspecialchars($part) . '</a>';
+                <div style="margin-top: 5px; word-break: break-all;">
+                    <?php
+                    $relativePath = str_replace($rootDir, '', $currentDir);
+                    $pathParts = explode('/', trim($relativePath, '/'));
+                    $pathSoFar = $rootDir;
+                    
+                    echo '<a href="?dir=' . urlencode($rootDir) . '" style="color: #007cba; text-decoration: none;">' . htmlspecialchars($rootDir) . '</a>';
+                    
+                    foreach ($pathParts as $part) {
+                        if ($part !== '') {
+                            $pathSoFar .= '/' . $part;
+                            echo ' <span style="color: #666;">/</span> <a href="?dir=' . urlencode($pathSoFar) . '" style="color: #007cba; text-decoration: none;">' . htmlspecialchars($part) . '</a>';
+                        }
                     }
-                }
-                ?>
+                    ?>
+                </div>
+                
+                <?php if ($currentDir !== $rootDir): ?>
+                <div style="margin-top: 10px;">
+                    <a href="?dir=<?php echo urlencode(dirname($currentDir)); ?>" class="btn" style="padding: 5px 10px; font-size: 14px;">⬅️ Back to Previous Folder</a>
+                </div>
+                <?php endif; ?>
             </div>
 
             <div class="actions">
