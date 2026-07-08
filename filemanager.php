@@ -1,340 +1,604 @@
 <?php
-/**
- * Simple File Manager - Single PHP File
- * Compatible with all PHP versions, responsive design
- * Features: Browse, Upload, Download, Delete, Rename, Create Folder
- */
+// Single File PHP File Manager with Ace Editor
+// Compatible with all PHP versions (5.x - 8.x)
 
-// Configuration
-$rootPath = __DIR__; // Start from current directory
-$allowUpload = true;
-$maxFileSize = 100 * 1024 * 1024; // 100MB max upload
-
-// Get current path from URL or default to root
-$currentPath = isset($_GET['path']) ? $_GET['path'] : $rootPath;
-
-// Security: Prevent directory traversal outside root
-if (strpos(realpath($currentPath), realpath($rootPath)) !== 0) {
-    $currentPath = $rootPath;
+// Security: Prevent directory traversal
+function sanitizePath($path) {
+    $path = str_replace(array('../', '..\\'), '', $path);
+    return $path;
 }
 
-// Handle actions
+// Get current directory
+$currentDir = isset($_GET['dir']) ? $_GET['dir'] : '.';
+$currentDir = realpath($currentDir) ?: '.';
+$rootDir = __DIR__;
+if (!str_starts_with($currentDir, $rootDir)) {
+    $currentDir = $rootDir;
+}
+$currentDir = sanitizePath($currentDir);
+
+// Handle operations
 $message = '';
-$error = '';
+$editMode = false;
+$editFileContent = '';
+$editFilePath = '';
+$editFileName = '';
 
+// Check if we're in edit mode
+if (isset($_GET['edit'])) {
+    $filePath = $currentDir . '/' . sanitizePath($_GET['edit']);
+    if (file_exists($filePath) && is_file($filePath) && is_readable($filePath)) {
+        $editMode = true;
+        $editFilePath = $filePath;
+        $editFileName = basename($filePath);
+        $editFileContent = file_get_contents($filePath);
+    }
+}
+
+// Handle POST actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = isset($_POST['action']) ? $_POST['action'] : '';
+    if (isset($_POST['action'])) {
+        switch ($_POST['action']) {
+            case 'create_folder':
+                $newFolder = $currentDir . '/' . sanitizePath($_POST['folder_name']);
+                if (mkdir($newFolder)) {
+                    $message = "Folder created successfully";
+                } else {
+                    $message = "Error creating folder";
+                }
+                break;
+            case 'rename':
+                $oldName = $currentDir . '/' . sanitizePath($_POST['old_name']);
+                $newName = $currentDir . '/' . sanitizePath($_POST['new_name']);
+                if (rename($oldName, $newName)) {
+                    $message = "Renamed successfully";
+                } else {
+                    $message = "Error renaming";
+                }
+                break;
+            case 'delete':
+                $item = $currentDir . '/' . sanitizePath($_POST['item']);
+                if (is_dir($item)) {
+                    if (rmdir($item)) {
+                        $message = "Directory deleted";
+                    } else {
+                        $message = "Error deleting directory";
+                    }
+                } else {
+                    if (unlink($item)) {
+                        $message = "File deleted";
+                    } else {
+                        $message = "Error deleting file";
+                    }
+                }
+                break;
+            case 'save_file':
+                $filePath = $currentDir . '/' . sanitizePath($_POST['file_path']);
+                $content = $_POST['content'];
+                if (file_put_contents($filePath, $content) !== false) {
+                    $message = "File saved successfully";
+                    // Refresh edit content
+                    $editFileContent = $content;
+                } else {
+                    $message = "Error saving file";
+                }
+                break;
+        }
+    }
     
-    if ($action === 'upload' && $allowUpload) {
-        if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
-            if ($_FILES['file']['size'] <= $maxFileSize) {
-                $targetPath = rtrim($currentPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($_FILES['file']['name']);
-                if (move_uploaded_file($_FILES['file']['tmp_name'], $targetPath)) {
-                    $message = 'File uploaded successfully!';
-                } else {
-                    $error = 'Failed to upload file.';
-                }
-            } else {
-                $error = 'File too large. Max size: ' . ($maxFileSize / 1024 / 1024) . 'MB';
-            }
-        } else {
-            $error = 'No file selected or upload error.';
-        }
-    } elseif ($action === 'delete') {
-        $fileToDelete = isset($_POST['file']) ? $_POST['file'] : '';
-        $fullPath = rtrim($currentPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($fileToDelete);
+    // Handle file uploads
+    if (isset($_FILES['upload'])) {
+        $fileName = sanitizePath($_FILES['upload']['name']);
+        $targetFile = $currentDir . '/' . $fileName;
         
-        if (strpos(realpath($fullPath), realpath($rootPath)) === 0) {
-            if (is_dir($fullPath)) {
-                if (@rmdir($fullPath)) {
-                    $message = 'Folder deleted successfully!';
-                } else {
-                    $error = 'Failed to delete folder. Make sure it\'s empty.';
-                }
-            } else {
-                if (@unlink($fullPath)) {
-                    $message = 'File deleted successfully!';
-                } else {
-                    $error = 'Failed to delete file.';
-                }
-            }
+        if (move_uploaded_file($_FILES['upload']['tmp_name'], $targetFile)) {
+            $message = "File uploaded successfully";
         } else {
-            $error = 'Invalid file path.';
-        }
-    } elseif ($action === 'rename') {
-        $oldName = isset($_POST['oldname']) ? $_POST['oldname'] : '';
-        $newName = isset($_POST['newname']) ? $_POST['newname'] : '';
-        
-        if (!empty($oldName) && !empty($newName)) {
-            $oldPath = rtrim($currentPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($oldName);
-            $newPath = dirname($oldPath) . DIRECTORY_SEPARATOR . basename($newName);
-            
-            if (strpos(realpath($oldPath), realpath($rootPath)) === 0) {
-                if (@rename($oldPath, $newPath)) {
-                    $message = 'Renamed successfully!';
-                } else {
-                    $error = 'Failed to rename.';
-                }
-            } else {
-                $error = 'Invalid file path.';
-            }
-        } else {
-            $error = 'Please provide both old and new names.';
-        }
-    } elseif ($action === 'createfolder') {
-        $folderName = isset($_POST['foldername']) ? $_POST['foldername'] : '';
-        
-        if (!empty($folderName)) {
-            $newFolderPath = rtrim($currentPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($folderName);
-            
-            if (strpos(realpath(dirname($newFolderPath)), realpath($rootPath)) === 0) {
-                if (@mkdir($newFolderPath, 0755)) {
-                    $message = 'Folder created successfully!';
-                } else {
-                    $error = 'Failed to create folder.';
-                }
-            } else {
-                $error = 'Invalid folder path.';
-            }
-        } else {
-            $error = 'Please provide a folder name.';
+            $message = "Error uploading file";
         }
     }
 }
 
-// Handle download
-if (isset($_GET['download'])) {
-    $fileToDownload = $_GET['download'];
-    $fullPath = rtrim($currentPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($fileToDownload);
+// Get directory contents (only if not in edit mode)
+$items = array();
+if (!$editMode && is_dir($currentDir)) {
+    $items = scandir($currentDir);
+    // Remove current and parent directory references
+    $items = array_filter($items, function($item) {
+        return $item !== '.' && $item !== '..';
+    });
+}
+
+// Helper function to format bytes
+function formatBytes($size, $precision = 2) {
+    $units = array('B', 'KB', 'MB', 'GB', 'TB');
     
-    if (strpos(realpath($fullPath), realpath($rootPath)) === 0 && is_file($fullPath)) {
-        header('Content-Type: application/octet-stream');
-        header('Content-Disposition: attachment; filename="' . basename($fullPath) . '"');
-        header('Content-Length: ' . filesize($fullPath));
-        readfile($fullPath);
-        exit;
+    for ($i = 0; $size > 1024 && $i < count($units) - 1; $i++) {
+        $size /= 1024;
     }
+    
+    return round($size, $precision) . ' ' . $units[$i];
 }
 
-// Get directory contents
-$files = [];
-$folders = [];
-
-if (is_dir($currentPath)) {
-    $items = scandir($currentPath);
-    foreach ($items as $item) {
-        if ($item === '.' || $item === '..') continue;
-        
-        $fullPath = $currentPath . DIRECTORY_SEPARATOR . $item;
-        $relativePath = str_replace($rootPath, '', $fullPath);
-        if (strpos($relativePath, DIRECTORY_SEPARATOR) === 0) {
-            $relativePath = substr($relativePath, 1);
-        }
-        
-        if (is_dir($fullPath)) {
-            $folders[] = [
-                'name' => $item,
-                'path' => $fullPath,
-                'relative' => $relativePath,
-                'size' => '-',
-                'modified' => date('Y-m-d H:i:s', filemtime($fullPath))
-            ];
-        } else {
-            $size = filesize($fullPath);
-            $sizeFormatted = $size < 1024 ? $size . ' B' : 
-                            ($size < 1024 * 1024 ? round($size / 1024, 2) . ' KB' : 
-                            round($size / 1024 / 1024, 2) . ' MB');
-            
-            $files[] = [
-                'name' => $item,
-                'path' => $fullPath,
-                'relative' => $relativePath,
-                'size' => $sizeFormatted,
-                'modified' => date('Y-m-d H:i:s', filemtime($fullPath))
-            ];
-        }
-    }
+// Get file extension for syntax highlighting
+function getFileExtension($filename) {
+    $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    $syntaxMap = array(
+        'php' => 'php',
+        'js' => 'javascript',
+        'html' => 'html',
+        'htm' => 'html',
+        'css' => 'css',
+        'json' => 'json',
+        'xml' => 'xml',
+        'sql' => 'sql',
+        'py' => 'python',
+        'rb' => 'ruby',
+        'java' => 'java',
+        'c' => 'c_cpp',
+        'cpp' => 'c_cpp',
+        'h' => 'c_cpp',
+        'hpp' => 'c_cpp',
+        'md' => 'markdown',
+        'txt' => 'text',
+        'sh' => 'sh',
+        'bash' => 'sh',
+        'yaml' => 'yaml',
+        'yml' => 'yaml',
+        'ini' => 'ini',
+        'conf' => 'ini',
+        'log' => 'text'
+    );
+    return isset($syntaxMap[$ext]) ? $syntaxMap[$ext] : 'text';
 }
-
-// Sort folders and files
-usort($folders, function($a, $b) { return strcasecmp($a['name'], $b['name']); });
-usort($files, function($a, $b) { return strcasecmp($a['name'], $b['name']); });
-
-$relativePathDisplay = str_replace($rootPath, '', $currentPath);
-if (empty($relativePathDisplay)) $relativePathDisplay = '/';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>File Manager</title>
+    <title>PHP File Manager with Ace Editor</title>
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #333; line-height: 1.6; }
-        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
-        .header { background: #2c3e50; color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
-        .header h1 { font-size: 24px; margin-bottom: 10px; }
-        .breadcrumb { background: rgba(255,255,255,0.1); padding: 10px; border-radius: 4px; word-break: break-all; }
-        .breadcrumb a { color: #3498db; text-decoration: none; }
-        .breadcrumb a:hover { text-decoration: underline; }
-        .actions { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
-        .btn { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; transition: background 0.3s; }
-        .btn-primary { background: #3498db; color: white; }
-        .btn-primary:hover { background: #2980b9; }
-        .btn-success { background: #27ae60; color: white; }
-        .btn-success:hover { background: #229954; }
-        .btn-danger { background: #e74c3c; color: white; }
-        .btn-danger:hover { background: #c0392b; }
-        .message { padding: 15px; border-radius: 4px; margin-bottom: 20px; }
-        .message.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
-        .message.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
-        .file-list { background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-        .file-item { display: flex; align-items: center; padding: 15px; border-bottom: 1px solid #eee; transition: background 0.3s; }
-        .file-item:hover { background: #f8f9fa; }
-        .file-item:last-child { border-bottom: none; }
-        .file-icon { font-size: 24px; margin-right: 15px; width: 30px; text-align: center; }
-        .file-info { flex: 1; min-width: 0; }
-        .file-name { font-weight: 500; color: #2c3e50; word-break: break-all; }
-        .file-meta { font-size: 12px; color: #7f8c8d; margin-top: 4px; }
-        .file-actions { display: flex; gap: 8px; flex-shrink: 0; }
-        .file-actions a, .file-actions button { padding: 6px 12px; font-size: 12px; text-decoration: none; border-radius: 4px; }
-        .action-download { background: #3498db; color: white; }
-        .action-delete { background: #e74c3c; color: white; border: none; cursor: pointer; }
-        .action-rename { background: #f39c12; color: white; border: none; cursor: pointer; }
-        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; }
-        .modal-content { background: white; padding: 30px; border-radius: 8px; max-width: 500px; margin: 100px auto; }
-        .modal-header { font-size: 20px; margin-bottom: 20px; }
-        .form-group { margin-bottom: 15px; }
-        .form-group label { display: block; margin-bottom: 5px; font-weight: 500; }
-        .form-group input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
-        .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
-        .empty-state { text-align: center; padding: 40px; color: #7f8c8d; }
-        @media (max-width: 768px) {
-            .actions { flex-direction: column; }
-            .btn { width: 100%; text-align: center; }
-            .file-item { flex-direction: column; align-items: flex-start; gap: 10px; }
-            .file-actions { width: 100%; justify-content: flex-start; }
-            .modal-content { margin: 20px; }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            color: #333;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 1.5rem;
+            text-align: center;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .breadcrumb {
+            background: white;
+            padding: 12px 18px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            word-wrap: break-word;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 10px 18px;
+            background: #007cba;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+
+        .btn:hover {
+            background: #005a87;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+
+        .btn-success { background: #28a745; }
+        .btn-success:hover { background: #218838; }
+        
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #c82333; }
+
+        .btn-warning { background: #ffc107; color: #333; }
+        .btn-warning:hover { background: #e0a800; }
+
+        .table-container {
+            background: white;
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 14px 16px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        th {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        .icon {
+            margin-right: 8px;
+        }
+
+        .size {
+            text-align: right;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.6);
+            backdrop-filter: blur(3px);
+        }
+
+        .modal-content {
+            background-color: white;
+            margin: 10% auto;
+            padding: 25px;
+            border-radius: 8px;
+            width: 85%;
+            max-width: 550px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            animation: slideDown 0.3s ease;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-50px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .close {
+            color: #aaa;
+            float: right;
+            font-size: 32px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: color 0.3s;
+        }
+
+        .close:hover {
+            color: #333;
+        }
+
+        input[type="text"], input[type="file"] {
+            width: 100%;
+            padding: 12px;
+            margin: 12px 0;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        input[type="text"]:focus, input[type="file"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .message {
+            padding: 15px 20px;
+            margin: 15px 0;
+            border-radius: 6px;
+            background: #d4edda;
+            color: #155724;
+            border: 2px solid #c3e6cb;
+            animation: fadeIn 0.5s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Ace Editor Styles */
+        .editor-container {
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+            margin-bottom: 20px;
+        }
+
+        .editor-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .editor-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .editor-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        #ace-editor {
+            height: 500px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .back-btn {
+            background: rgba(255,255,255,0.2);
+            border: 2px solid white;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 5px;
+            text-decoration: none;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .back-btn:hover {
+            background: white;
+            color: #667eea;
+        }
+
+        @media screen and (max-width: 768px) {
+            .container {
+                padding: 10px;
+            }
+            
+            .actions {
+                flex-direction: column;
+            }
+            
+            .btn {
+                width: 100%;
+            }
+            
+            table {
+                font-size: 13px;
+            }
+            
+            th, td {
+                padding: 10px 12px;
+            }
+
+            .editor-header {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .editor-actions {
+                flex-direction: column;
+            }
+
+            #ace-editor {
+                height: 400px;
+            }
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <div class="header">
-            <h1>📁 File Manager</h1>
+        <header>
+            <h1>📁 PHP File Manager with Ace Editor</h1>
+            <p style="margin-top: 8px; opacity: 0.9;">Edit code files with syntax highlighting</p>
+        </header>
+
+        <?php if ($message): ?>
+            <div class="message"><?php echo htmlspecialchars($message); ?></div>
+        <?php endif; ?>
+
+        <?php if ($editMode): ?>
+            <!-- Edit Mode -->
+            <div class="editor-container">
+                <div class="editor-header">
+                    <div class="editor-title">
+                        📄 Editing: <?php echo htmlspecialchars($editFileName); ?>
+                    </div>
+                    <div class="editor-actions">
+                        <a href="?dir=<?php echo urlencode(dirname($editFilePath)); ?>" class="back-btn">⬅️ Back to Files</a>
+                        <button onclick="saveFile()" class="btn btn-success">💾 Save File</button>
+                    </div>
+                </div>
+                <div id="ace-editor"><?php echo htmlspecialchars($editFileContent); ?></div>
+            </div>
+
+            <form id="saveForm" method="post" style="display:none;">
+                <input type="hidden" name="action" value="save_file">
+                <input type="hidden" name="file_path" value="<?php echo htmlspecialchars($editFileName); ?>">
+                <textarea name="content" id="fileContent"></textarea>
+            </form>
+
+            <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.4.14/ace.js"></script>
+            <script>
+                var editor = ace.edit("ace-editor");
+                editor.setTheme("ace/theme/chrome");
+                editor.session.setMode("ace/mode/<?php echo getFileExtension($editFileName); ?>");
+                editor.setOptions({
+                    fontSize: "14pt",
+                    showPrintMargin: false,
+                    wrap: true,
+                    enableBasicAutocompletion: true,
+                    enableLiveAutocompletion: true,
+                    enableSnippets: true
+                });
+
+                function saveFile() {
+                    document.getElementById('fileContent').value = editor.getValue();
+                    document.getElementById('saveForm').submit();
+                }
+
+                // Auto-save on Ctrl+S
+                document.addEventListener('keydown', function(e) {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                        e.preventDefault();
+                        saveFile();
+                    }
+                });
+            </script>
+        <?php else: ?>
+            <!-- File Browser Mode -->
             <div class="breadcrumb">
+                <strong>📂 Current Directory:</strong> 
                 <?php
-                $pathParts = explode(DIRECTORY_SEPARATOR, trim(str_replace($rootPath, '', $currentPath), DIRECTORY_SEPARATOR));
-                $buildPath = $rootPath;
-                echo '<a href="?path=' . urlencode($rootPath) . '">Root</a>';
+                $pathParts = explode('/', trim(str_replace($rootDir, '', $currentDir), '/'));
+                $pathSoFar = '';
+                
+                echo '<a href="?dir=' . urlencode($rootDir) . '">🏠 Root</a>';
+                
                 foreach ($pathParts as $part) {
-                    if (empty($part)) continue;
-                    $buildPath .= DIRECTORY_SEPARATOR . $part;
-                    echo ' / <a href="?path=' . urlencode($buildPath) . '">' . htmlspecialchars($part) . '</a>';
+                    if ($part !== '') {
+                        $pathSoFar .= '/' . $part;
+                        $fullPath = $rootDir . $pathSoFar;
+                        echo ' / <a href="?dir=' . urlencode($fullPath) . '">' . htmlspecialchars($part) . '</a>';
+                    }
                 }
                 ?>
             </div>
-        </div>
 
-        <?php if ($message): ?>
-            <div class="message success"><?php echo htmlspecialchars($message); ?></div>
+            <div class="actions">
+                <button id="createFolderBtn" class="btn">📁 Create Folder</button>
+                <button id="uploadBtn" class="btn">📤 Upload File</button>
+                <a href="?" class="btn">🔄 Refresh</a>
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Type</th>
+                            <th class="size">Size</th>
+                            <th>Modified</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if ($currentDir !== $rootDir): ?>
+                        <tr>
+                            <td><a href="?dir=<?php echo urlencode(dirname($currentDir)); ?>"><span class="icon">⬆️</span>..</a></td>
+                            <td>Parent Directory</td>
+                            <td class="size">-</td>
+                            <td>-</td>
+                            <td>-</td>
+                        </tr>
+                        <?php endif; ?>
+                        
+                        <?php foreach ($items as $item): 
+                            $fullPath = $currentDir . '/' . $item;
+                            $isDir = is_dir($fullPath);
+                            $size = $isDir ? '-' : formatBytes(filesize($fullPath));
+                            $modTime = date('Y-m-d H:i:s', filemtime($fullPath));
+                            $isEditable = !$isDir && in_array(strtolower(pathinfo($item, PATHINFO_EXTENSION)), 
+                                array('php', 'js', 'html', 'htm', 'css', 'json', 'xml', 'sql', 'py', 'rb', 'java', 'c', 'cpp', 'h', 'hpp', 'md', 'txt', 'sh', 'yaml', 'yml', 'ini', 'conf', 'log'));
+                        ?>
+                        <tr>
+                            <td>
+                                <?php if ($isDir): ?>
+                                    <a href="?dir=<?php echo urlencode($fullPath); ?>"><span class="icon">📁</span><?php echo htmlspecialchars($item); ?></a>
+                                <?php else: ?>
+                                    <span class="icon">📄</span><?php echo htmlspecialchars($item); ?>
+                                <?php endif; ?>
+                            </td>
+                            <td><?php echo $isDir ? 'Directory' : (function_exists('mime_content_type') ? mime_content_type($fullPath) : 'File'); ?></td>
+                            <td class="size"><?php echo $size; ?></td>
+                            <td><?php echo $modTime; ?></td>
+                            <td>
+                                <?php if ($isEditable): ?>
+                                    <a href="?edit=<?php echo urlencode($item); ?>&dir=<?php echo urlencode($currentDir); ?>" class="btn" style="padding: 6px 12px; font-size: 13px;" title="Edit with Ace Editor">✏️ Edit</a>
+                                <?php endif; ?>
+                                <button onclick="openRenameModal('<?php echo addslashes($item); ?>')" class="btn btn-warning" style="padding: 6px 12px; font-size: 13px;" title="Rename">✏️</button>
+                                <button onclick="openDeleteModal('<?php echo addslashes($item); ?>', <?php echo $isDir ? 'true' : 'false'; ?>)" class="btn btn-danger" style="padding: 6px 12px; font-size: 13px;" title="Delete">🗑️</button>
+                                <?php if (!$isDir): ?>
+                                    <a href="<?php echo $fullPath; ?>" class="btn" style="padding: 6px 12px; font-size: 13px;" download title="Download">⬇️</a>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
         <?php endif; ?>
-        
-        <?php if ($error): ?>
-            <div class="message error"><?php echo htmlspecialchars($error); ?></div>
-        <?php endif; ?>
-
-        <div class="actions">
-            <button class="btn btn-primary" onclick="showUploadModal()">📤 Upload File</button>
-            <button class="btn btn-success" onclick="showCreateFolderModal()">📁 New Folder</button>
-            <?php if ($currentPath !== $rootPath): ?>
-                <a href="?path=<?php echo urlencode(dirname($currentPath)); ?>" class="btn btn-primary">⬅️ Go Back</a>
-            <?php endif; ?>
-        </div>
-
-        <div class="file-list">
-            <?php if (empty($folders) && empty($files)): ?>
-                <div class="empty-state">
-                    <p>This folder is empty</p>
-                </div>
-            <?php else: ?>
-                <?php foreach ($folders as $folder): ?>
-                    <div class="file-item">
-                        <div class="file-icon">📁</div>
-                        <div class="file-info">
-                            <div class="file-name">
-                                <a href="?path=<?php echo urlencode($folder['path']); ?>" style="text-decoration: none; color: inherit;">
-                                    <?php echo htmlspecialchars($folder['name']); ?>
-                                </a>
-                            </div>
-                            <div class="file-meta">Modified: <?php echo htmlspecialchars($folder['modified']); ?></div>
-                        </div>
-                        <div class="file-actions">
-                            <form method="POST" style="display: inline;" onsubmit="return confirm('Delete this folder?');">
-                                <input type="hidden" name="action" value="delete">
-                                <input type="hidden" name="file" value="<?php echo htmlspecialchars($folder['name']); ?>">
-                                <button type="submit" class="action-delete">🗑️ Delete</button>
-                            </form>
-                            <button class="action-rename" onclick="showRenameModal('<?php echo htmlspecialchars($folder['name']); ?>')">✏️ Rename</button>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-                
-                <?php foreach ($files as $file): ?>
-                    <div class="file-item">
-                        <div class="file-icon">📄</div>
-                        <div class="file-info">
-                            <div class="file-name"><?php echo htmlspecialchars($file['name']); ?></div>
-                            <div class="file-meta"><?php echo htmlspecialchars($file['size']); ?> • Modified: <?php echo htmlspecialchars($file['modified']); ?></div>
-                        </div>
-                        <div class="file-actions">
-                            <a href="?path=<?php echo urlencode($currentPath); ?>&download=<?php echo urlencode($file['name']); ?>" class="action-download">⬇️ Download</a>
-                            <form method="POST" style="display: inline;" onsubmit="return confirm('Delete this file?');">
-                                <input type="hidden" name="action" value="delete">
-                                <input type="hidden" name="file" value="<?php echo htmlspecialchars($file['name']); ?>">
-                                <button type="submit" class="action-delete">🗑️ Delete</button>
-                            </form>
-                            <button class="action-rename" onclick="showRenameModal('<?php echo htmlspecialchars($file['name']); ?>')">✏️ Rename</button>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            <?php endif; ?>
-        </div>
     </div>
 
-    <!-- Upload Modal -->
-    <div id="uploadModal" class="modal">
+    <?php if (!$editMode): ?>
+    <!-- Create Folder Modal -->
+    <div id="createFolderModal" class="modal">
         <div class="modal-content">
-            <div class="modal-header">Upload File</div>
-            <form method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="action" value="upload">
-                <div class="form-group">
-                    <label for="file">Select File</label>
-                    <input type="file" name="file" id="file" required>
-                </div>
-                <div class="modal-actions">
-                    <button type="button" class="btn" onclick="hideModal('uploadModal')">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Upload</button>
-                </div>
+            <span class="close">&times;</span>
+            <h3>Create New Folder</h3>
+            <form method="post">
+                <input type="hidden" name="action" value="create_folder">
+                <input type="text" name="folder_name" placeholder="Folder name" required>
+                <button type="submit" class="btn btn-success">Create Folder</button>
             </form>
         </div>
     </div>
 
-    <!-- Create Folder Modal -->
-    <div id="createFolderModal" class="modal">
+    <!-- Upload File Modal -->
+    <div id="uploadModal" class="modal">
         <div class="modal-content">
-            <div class="modal-header">Create New Folder</div>
-            <form method="POST">
-                <input type="hidden" name="action" value="createfolder">
-                <div class="form-group">
-                    <label for="foldername">Folder Name</label>
-                    <input type="text" name="foldername" id="foldername" required placeholder="Enter folder name">
-                </div>
-                <div class="modal-actions">
-                    <button type="button" class="btn" onclick="hideModal('createFolderModal')">Cancel</button>
-                    <button type="submit" class="btn btn-success">Create</button>
-                </div>
+            <span class="close">&times;</span>
+            <h3>Upload File</h3>
+            <form method="post" enctype="multipart/form-data">
+                <input type="file" name="upload" required>
+                <button type="submit" class="btn btn-success">Upload File</button>
             </form>
         </div>
     </div>
@@ -342,47 +606,75 @@ if (empty($relativePathDisplay)) $relativePathDisplay = '/';
     <!-- Rename Modal -->
     <div id="renameModal" class="modal">
         <div class="modal-content">
-            <div class="modal-header">Rename Item</div>
-            <form method="POST">
+            <span class="close">&times;</span>
+            <h3>Rename Item</h3>
+            <form method="post">
                 <input type="hidden" name="action" value="rename">
-                <input type="hidden" name="oldname" id="renameOldName">
-                <div class="form-group">
-                    <label for="newname">New Name</label>
-                    <input type="text" name="newname" id="renameNewName" required placeholder="Enter new name">
-                </div>
-                <div class="modal-actions">
-                    <button type="button" class="btn" onclick="hideModal('renameModal')">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Rename</button>
-                </div>
+                <input type="hidden" id="renameOldName" name="old_name">
+                <input type="text" id="renameNewName" name="new_name" placeholder="New name" required>
+                <button type="submit" class="btn btn-success">Rename</button>
             </form>
         </div>
     </div>
 
+    <!-- Delete Confirmation Modal -->
+    <div id="deleteModal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h3>Confirm Deletion</h3>
+            <p>Are you sure you want to delete <strong id="deleteItemName"></strong>? This action cannot be undone.</p>
+            <form method="post" style="display:inline;">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" id="deleteItem" name="item">
+                <button type="submit" class="btn btn-danger">Delete</button>
+            </form>
+            <button class="btn" onclick="document.getElementById('deleteModal').style.display='none'">Cancel</button>
+        </div>
+    </div>
+
     <script>
-        function showUploadModal() {
-            document.getElementById('uploadModal').style.display = 'block';
+        // Modal elements
+        const createFolderModal = document.getElementById('createFolderModal');
+        const uploadModal = document.getElementById('uploadModal');
+        const renameModal = document.getElementById('renameModal');
+        const deleteModal = document.getElementById('deleteModal');
+        
+        // Buttons
+        document.getElementById('createFolderBtn').onclick = function() {
+            createFolderModal.style.display = 'block';
         }
         
-        function showCreateFolderModal() {
-            document.getElementById('createFolderModal').style.display = 'block';
+        document.getElementById('uploadBtn').onclick = function() {
+            uploadModal.style.display = 'block';
         }
         
-        function showRenameModal(name) {
-            document.getElementById('renameOldName').value = name;
-            document.getElementById('renameNewName').value = name;
-            document.getElementById('renameModal').style.display = 'block';
-        }
+        // Close modals when clicking x or outside
+        Array.from(document.getElementsByClassName('close')).forEach(span => {
+            span.onclick = function() {
+                this.parentElement.parentElement.style.display = 'none';
+            }
+        });
         
-        function hideModal(modalId) {
-            document.getElementById(modalId).style.display = 'none';
-        }
-        
-        // Close modal when clicking outside
         window.onclick = function(event) {
-            if (event.target.className === 'modal') {
+            if (event.target.classList.contains('modal')) {
                 event.target.style.display = 'none';
             }
-        };
+        }
+        
+        // Open rename modal
+        function openRenameModal(itemName) {
+            document.getElementById('renameOldName').value = itemName;
+            document.getElementById('renameNewName').value = itemName;
+            renameModal.style.display = 'block';
+        }
+        
+        // Open delete modal
+        function openDeleteModal(itemName, isDir) {
+            document.getElementById('deleteItemName').textContent = itemName + (isDir ? ' (directory)' : '');
+            document.getElementById('deleteItem').value = itemName;
+            deleteModal.style.display = 'block';
+        }
     </script>
+    <?php endif; ?>
 </body>
 </html>
