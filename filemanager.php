@@ -552,6 +552,8 @@ function getFileExtension($filename) {
                             <td>
                                 <?php if ($isDir): ?>
                                     <a href="?dir=<?php echo urlencode($fullPath); ?>"><span class="icon">📁</span><?php echo htmlspecialchars($item); ?></a>
+                                <?php elseif ($isEditable): ?>
+                                    <a href="?edit=<?php echo urlencode($item); ?>&dir=<?php echo urlencode($currentDir); ?>" style="text-decoration: none; color: inherit;"><span class="icon">📄</span><?php echo htmlspecialchars($item); ?></a>
                                 <?php else: ?>
                                     <span class="icon">📄</span><?php echo htmlspecialchars($item); ?>
                                 <?php endif; ?>
@@ -560,8 +562,8 @@ function getFileExtension($filename) {
                             <td class="size"><?php echo $size; ?></td>
                             <td><?php echo $modTime; ?></td>
                             <td>
-                                <?php if ($isEditable): ?>
-                                    <a href="?edit=<?php echo urlencode($item); ?>&dir=<?php echo urlencode($currentDir); ?>" class="btn" style="padding: 6px 12px; font-size: 13px;" title="Edit with Ace Editor">✏️ Edit</a>
+                                <?php if (!$isDir && !$isEditable): ?>
+                                    <a href="<?php echo $fullPath; ?>" class="btn" style="padding: 6px 12px; font-size: 13px;" download title="Download">⬇️</a>
                                 <?php endif; ?>
                                 <button onclick="openRenameModal('<?php echo addslashes($item); ?>')" class="btn btn-warning" style="padding: 6px 12px; font-size: 13px;" title="Rename">✏️</button>
                                 <button onclick="openDeleteModal('<?php echo addslashes($item); ?>', <?php echo $isDir ? 'true' : 'false'; ?>)" class="btn btn-danger" style="padding: 6px 12px; font-size: 13px;" title="Delete">🗑️</button>
